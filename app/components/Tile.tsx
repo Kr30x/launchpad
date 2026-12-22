@@ -131,7 +131,7 @@ export default function Tile({
         data-handler-id={handlerId}
       >
         {/* Content */}
-        <div aria-hidden className="flex flex-col items-center justify-center h-full w-full select-none">
+        <div aria-hidden className="flex flex-col items-center justify-center h-full w-full select-none [container-type:inline-size]">
           {isFolder ? (
             <FolderTileContent tile={tile} />
           ) : tile.displayMode === 'icon' ? (
@@ -144,7 +144,7 @@ export default function Tile({
               />
             )
           ) : (
-            <span className="text-3xl font-bold text-center w-full px-2 break-words leading-tight">
+            <span className="text-[min(1.875rem,19cqw)] font-bold text-center w-full px-[5%] break-words leading-tight">
               {tile.text}
             </span>
           )}
