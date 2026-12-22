@@ -1,8 +1,9 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { TileData } from '../page'
+import type { TileData } from '@/lib/layout'
 import { Globe, FolderClosed, ImageIcon, Type, ChevronRight } from 'lucide-react'
+import { tileUrl } from '@/lib/tile-url'
 
 interface AddTileFormProps {
   addTile: (newTile: Omit<TileData, 'id' | 'position'>) => void
@@ -57,10 +58,11 @@ export default function AddTileForm({ addTile, allowFolder = true }: AddTileForm
       })
       setFolder({ folderName: '', backgroundColor: FOLDER_DEFAULT_BG })
     } else {
-      if (!link.url.trim()) return
+      const url = tileUrl(link.url)
+      if (!url) return
       addTile({
         type: 'link',
-        url: link.url,
+        url,
         icon: link.icon,
         backgroundColor: link.backgroundColor,
         text: link.text,
@@ -125,9 +127,13 @@ export default function AddTileForm({ addTile, allowFolder = true }: AddTileForm
             <div className="relative">
               <Globe className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300 pointer-events-none" />
               <input
-                type="url"
+                inputMode="url"
                 value={link.url}
-                onChange={e => setLink(l => ({ ...l, url: e.target.value }))}
+                onChange={e => {
+                  const url = e.target.value
+                  e.target.setCustomValidity(!url || tileUrl(url) ? '' : 'Проверьте адрес ссылки.')
+                  setLink(l => ({ ...l, url }))
+                }}
                 placeholder="https://example.com"
                 required
                 className="w-full pl-9 pr-3 py-2.5 text-sm rounded-xl border border-gray-200 bg-white

@@ -2,12 +2,13 @@
 
 import { useState, useRef, useEffect } from 'react'
 import { useDrag, useDrop } from 'react-dnd'
-import { TileData } from '../page'
+import type { TileData } from '@/lib/layout'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { FolderTileContent, FolderOverlay, DragItem } from './FolderTile'
 import { Plus } from 'lucide-react'
+import { tileUrl } from '@/lib/tile-url'
 
 const HOVER_DELAY = 700 // ms to hover over a folder before dropping inside
 
@@ -92,15 +93,14 @@ export default function Tile({
 
   drag(drop(ref))
 
-  const handleClick = (e: React.MouseEvent) => {
-    if (!isCurrentlyDragging && !e.defaultPrevented) {
-      if (isFolder) setIsFolderOpen(true)
-      else window.open(tile.url, '_blank')
-    }
+  const href = isFolder ? null : tileUrl(tile.url)
+  const edit = () => {
+    setEditedTile(tile)
+    setIsEditing(true)
   }
 
   const handleSave = () => {
-    updateTile({ ...editedTile, position: tile.position })
+    updateTile({ ...editedTile, url: isFolder ? '' : tileUrl(editedTile.url)!, position: tile.position })
     setIsEditing(false)
   }
 
@@ -117,7 +117,6 @@ export default function Tile({
     <>
       <div
         ref={ref}
-        onClick={handleClick}
         onMouseEnter={() => setMouseOver(true)}
         onMouseLeave={() => setMouseOver(false)}
         style={{
@@ -125,14 +124,14 @@ export default function Tile({
           transform: `scale(${getScale()})`,
           transition: 'transform 0.22s cubic-bezier(0.34,1.56,0.64,1), box-shadow 0.2s ease, opacity 0.15s ease',
         }}
-        className={`group relative rounded-2xl cursor-move aspect-square w-full h-full
+        className={`group relative rounded-2xl aspect-square w-full h-full
           shadow-[0_2px_12px_rgba(0,0,0,0.25)]
           ${mouseOver && !isCurrentlyDragging ? 'shadow-[0_4px_24px_rgba(0,0,0,0.35)]' : ''}
           ${isCurrentlyDragging ? 'opacity-50' : ''}`}
         data-handler-id={handlerId}
       >
         {/* Content */}
-        <div className="flex flex-col items-center justify-center h-full w-full">
+        <div aria-hidden className="flex flex-col items-center justify-center h-full w-full select-none">
           {isFolder ? (
             <FolderTileContent tile={tile} />
           ) : tile.displayMode === 'icon' ? (
@@ -150,6 +149,25 @@ export default function Tile({
             </span>
           )}
         </div>
+
+        {/* The link and the controls are siblings. The parent owns drag events. */}
+        {href ? (
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            draggable={false}
+            aria-label={tile.text || href}
+            className="absolute inset-0 rounded-2xl focus-visible:ring-2 focus-visible:ring-blue-500"
+          />
+        ) : (
+          <button
+            type="button"
+            aria-label={isFolder ? tile.folderName || 'Folder' : 'Исправить адрес ссылки'}
+            onClick={() => isFolder ? setIsFolderOpen(true) : edit()}
+            className="absolute inset-0 rounded-2xl focus-visible:ring-2 focus-visible:ring-blue-500"
+          />
+        )}
 
         {/* Folder drag-hover ring */}
         {isFolder && isOver && !isCurrentlyDragging && (
@@ -177,15 +195,17 @@ export default function Tile({
         )}
 
         {/* macOS-style control dots */}
-        <div className="absolute top-2 left-2 flex gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+        <div className="absolute top-2 left-2 flex gap-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200 pointer-events-none [&>button]:pointer-events-auto">
           <button
+            aria-label="Удалить"
             onClick={e => { e.preventDefault(); e.stopPropagation(); deleteTile(tile.id) }}
             className="w-3 h-3 rounded-full bg-[#FF5F57] hover:bg-[#FF4A47] transition-colors shadow-sm flex items-center justify-center group/btn"
           >
             <span className="opacity-0 group-hover/btn:opacity-100 text-[8px] text-[#800000]">×</span>
           </button>
           <button
-            onClick={e => { e.preventDefault(); e.stopPropagation(); setEditedTile(tile); setIsEditing(true) }}
+            aria-label="Изменить"
+            onClick={edit}
             className="w-3 h-3 rounded-full bg-[#FFBD2E] hover:bg-[#FFB214] transition-colors shadow-sm flex items-center justify-center group/btn"
           >
             <span className="opacity-0 group-hover/btn:opacity-100 text-[8px] text-[#805B17]">●</span>
@@ -236,11 +256,12 @@ export default function Tile({
                 <div>
                   <label className="block text-xs font-medium text-gray-500 mb-1.5 uppercase tracking-wide">URL</label>
                   <Input
-                    type="url"
+                    inputMode="url"
                     value={editedTile.url}
                     onChange={e => setEditedTile({ ...editedTile, url: e.target.value })}
                     placeholder="https://..."
                   />
+                  {!tileUrl(editedTile.url) && <p className="mt-1 text-sm text-red-600">Проверьте адрес ссылки.</p>}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-gray-500 mb-1.5 uppercase tracking-wide">Display Mode</label>
@@ -280,7 +301,7 @@ export default function Tile({
               </>
             )}
             <div className="flex justify-end pt-2">
-              <Button onClick={handleSave} className="bg-gray-900 hover:bg-gray-800 text-white px-5">Save Changes</Button>
+              <Button disabled={!isFolder && !tileUrl(editedTile.url)} onClick={handleSave} className="bg-gray-900 hover:bg-gray-800 text-white px-5">Save Changes</Button>
             </div>
           </div>
         </DialogContent>

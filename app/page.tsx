@@ -4,23 +4,12 @@ import { useState, useEffect, useRef } from 'react'
 import Tile from './components/Tile'
 import { DndProvider, useDrop } from 'react-dnd'
 import { HTML5Backend } from 'react-dnd-html5-backend'
-import { Plus, Download, Upload, Moon, Sun } from 'lucide-react'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Plus, Download, Upload, Moon, Sun, FileJson, HardDrive } from 'lucide-react'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import AddTileForm from './components/AddTileForm'
 import { Button } from '@/components/ui/button'
-
-export interface TileData {
-  id: string
-  type?: 'link' | 'folder'
-  url: string
-  icon: string
-  backgroundColor?: string
-  position: number
-  text?: string
-  displayMode: 'icon' | 'text'
-  folderName?: string
-  folderTiles?: TileData[]
-}
+import { encodeLayout, FOLDER_SIZE, GRID_SIZE, type TileData } from '@/lib/layout'
+import { useLaunchpad } from './useLaunchpad'
 
 interface EmptySlotProps {
   index: number
@@ -64,13 +53,18 @@ const EmptySlot = ({ index, dark, onDrop, onClick, moveFromFolderToMainGrid }: E
 }
 
 export default function Home() {
-  const [tiles, setTiles] = useState<TileData[]>([])
+  const {
+    tiles, setTiles, dark, setDark, file, pending, busy, saving, error, warning,
+    hasPicker, connect, disconnect, importLayout, ready,
+  } = useLaunchpad()
+  const [settings, setSettings] = useState(false)
+  const toolbarButton = dark
+    ? 'text-white/70 hover:text-white hover:bg-white/10 border border-white/10'
+    : 'text-black/60 hover:text-black hover:bg-black/5 border border-black/10'
   const [isDialogOpen, setIsDialogOpen] = useState(false)
   const [selectedPosition, setSelectedPosition] = useState<number | null>(null)
-  const [dark, setDark] = useState(true)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
-  const gridSize = 36
 
   // Keep --launchpad-tile CSS variable in sync with the real tile size
   useEffect(() => {
@@ -85,21 +79,6 @@ export default function Home() {
     if (gridRef.current) ro.observe(gridRef.current)
     return () => ro.disconnect()
   }, [])
-
-  useEffect(() => {
-    const storedTiles = localStorage.getItem('launchpadTiles')
-    if (storedTiles) setTiles(JSON.parse(storedTiles))
-    const storedDark = localStorage.getItem('launchpadDark')
-    if (storedDark !== null) setDark(storedDark === 'true')
-  }, [])
-
-  useEffect(() => {
-    localStorage.setItem('launchpadTiles', JSON.stringify(tiles))
-  }, [tiles])
-
-  useEffect(() => {
-    localStorage.setItem('launchpadDark', String(dark))
-  }, [dark])
 
   const handleAddTile = (newTile: Omit<TileData, 'id' | 'position'>) => {
     if (selectedPosition !== null) {
@@ -174,6 +153,7 @@ export default function Home() {
 
       const sourceTile = prevTiles[sourceIdx]
       const folder = prevTiles[folderIdx]
+      if (sourceTile.type === 'folder' || (folder.folderTiles?.length ?? 0) >= FOLDER_SIZE) return prevTiles
 
       // First free slot inside the folder
       const used = new Set((folder.folderTiles || []).map(t => t.position))
@@ -202,6 +182,7 @@ export default function Home() {
       const usedPositions = new Set(prevTiles.map(t => t.position))
       let freePos = 0
       while (usedPositions.has(freePos)) freePos++
+      if (freePos >= GRID_SIZE) return prevTiles
 
       const updatedFolder: TileData = {
         ...folder,
@@ -216,7 +197,7 @@ export default function Home() {
   }
 
   const handleExport = () => {
-    const dataStr = JSON.stringify(tiles, null, 2)
+    const dataStr = encodeLayout({ tiles, dark })
     const dataBlob = new Blob([dataStr], { type: 'application/json' })
     const url = URL.createObjectURL(dataBlob)
     const link = document.createElement('a')
@@ -228,35 +209,11 @@ export default function Home() {
     URL.revokeObjectURL(url)
   }
 
-  const handleImport = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      try {
-        const importedTiles = JSON.parse(e.target?.result as string)
-        if (Array.isArray(importedTiles)) {
-          setTiles(importedTiles)
-        } else {
-          alert('Invalid JSON format')
-        }
-      } catch (error) {
-        alert('Error reading JSON file')
-      }
-    }
-    reader.readAsText(file)
-
-    if (fileInputRef.current) {
-      fileInputRef.current.value = ''
-    }
+  const openFile = async (action: 'open' | 'create' | 'resume') => {
+    if (await connect(action)) setSettings(false)
   }
 
-  const handleImportClick = () => {
-    fileInputRef.current?.click()
-  }
-
-  const slots = Array(gridSize).fill(null).map((_, index) => {
+  const slots = Array(GRID_SIZE).fill(null).map((_, index) => {
     // Safe access to tile with optional chaining
     const tile = tiles.find(t => t?.position === index)
 
@@ -289,53 +246,82 @@ export default function Home() {
   return (
     <DndProvider backend={HTML5Backend}>
       <main
-        className="flex min-h-screen justify-center items-center transition-colors duration-300"
+        className="flex min-h-screen justify-center items-center py-16 transition-colors duration-300"
         style={{ backgroundColor: dark ? '#000000' : '#ffffff' }}
       >
-        <div className="absolute top-4 right-4 flex gap-2">
+        <div className="absolute top-4 right-4 left-4 z-10 flex flex-wrap justify-end gap-2 pointer-events-none [&>*]:pointer-events-auto">
           <Button
             onClick={() => setDark(d => !d)}
+            disabled={!ready || busy}
             variant="ghost"
             size="sm"
-            className={dark
-              ? 'text-white/50 hover:text-white/90 hover:bg-white/10 border border-white/10 hover:border-white/20'
-              : 'text-black/40 hover:text-black/80 hover:bg-black/5 border border-black/10 hover:border-black/20'}
+            aria-label={dark ? 'Светлая тема' : 'Тёмная тема'}
+            className={toolbarButton}
           >
-            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {dark ? <Sun /> : <Moon />}
           </Button>
-          <Button
-            onClick={handleExport}
-            variant="ghost"
-            size="sm"
-            className={dark
-              ? 'text-white/50 hover:text-white/90 hover:bg-white/10 border border-white/10 hover:border-white/20'
-              : 'text-black/40 hover:text-black/80 hover:bg-black/5 border border-black/10 hover:border-black/20'}
-          >
-            <Download className="h-4 w-4 mr-2" />
-            Экспорт
+          <Dialog open={settings} onOpenChange={setSettings}>
+            <DialogTrigger asChild>
+              <Button variant="ghost" size="sm" className={toolbarButton} disabled={busy || saving}>
+                <HardDrive />
+                <span className="max-w-36 truncate">
+                  {saving ? 'Сохраняю…' : pending ? 'Подключить файл' : file?.handle.name ?? 'Файл'}
+                </span>
+              </Button>
+            </DialogTrigger>
+            <DialogContent className="max-w-sm rounded-2xl">
+              <DialogHeader>
+                <DialogTitle>Файл раскладки</DialogTitle>
+                <DialogDescription className="break-words">
+                  {file ? <>Плитки, папки и тема автоматически сохраняются в <strong>{file.handle.name}</strong>.</>
+                    : pending ? <>Разрешите доступ к <strong>{pending.name}</strong>, чтобы продолжить.</>
+                    : hasPicker ? 'Выберите файл на компьютере для автосохранения плиток, папок и темы. Раскладка в браузере останется прежней.'
+                    : 'Этот браузер не поддерживает автосохранение в файл. Скачайте JSON через «Экспорт» и восстановите его через «Импорт».'}
+                </DialogDescription>
+              </DialogHeader>
+              {pending && <Button disabled={busy} onClick={() => openFile('resume')}>Разрешить доступ</Button>}
+              {hasPicker && ready &&
+                <Button disabled={busy} onClick={() => openFile('create')}><FileJson />Сохранить как…</Button>}
+              {hasPicker && <Button variant="outline" disabled={busy} onClick={() => openFile('open')}>Открыть файл…</Button>}
+              {(file || pending) && (
+                <Button variant="ghost" disabled={busy} onClick={async () => {
+                  if (await disconnect()) setSettings(false)
+                }}>Вернуться к раскладке браузера</Button>
+              )}
+              {(warning || error) && <p role="alert" className="text-sm text-red-700">{warning || error}</p>}
+            </DialogContent>
+          </Dialog>
+          <Button onClick={handleExport} disabled={!ready || busy} variant="ghost" size="sm" className={toolbarButton}>
+            <Download /> Экспорт
           </Button>
-          <Button
-            onClick={handleImportClick}
-            variant="ghost"
-            size="sm"
-            className={dark
-              ? 'text-white/50 hover:text-white/90 hover:bg-white/10 border border-white/10 hover:border-white/20'
-              : 'text-black/40 hover:text-black/80 hover:bg-black/5 border border-black/10 hover:border-black/20'}
-          >
-            <Upload className="h-4 w-4 mr-2" />
-            Импорт
+          <Button onClick={() => fileInputRef.current?.click()} disabled={busy || saving || !!pending} variant="ghost" size="sm" className={toolbarButton}>
+            <Upload /> Импорт
           </Button>
           <input
             ref={fileInputRef}
             type="file"
-            accept="application/json"
-            onChange={handleImport}
+            accept=".json,application/json"
+            onChange={event => {
+              const input = event.target.files?.[0]
+              event.target.value = ''
+              if (input) void importLayout(input)
+            }}
             className="hidden"
           />
         </div>
 
-        <div ref={gridRef} className="grid grid-cols-6 gap-4 max-w-5xl mx-auto w-3/5 h-3/5">
-          {slots}
+        {!settings && (pending || error || warning) && (
+          <button
+            onClick={() => setSettings(true)}
+            disabled={busy || saving}
+            className="fixed bottom-4 z-20 max-w-[90vw] rounded-xl bg-amber-100 px-4 py-3 text-sm text-amber-950 shadow-md"
+          >
+            <span role="alert">{error || warning || 'Разрешите доступ к файлу раскладки'}</span>
+          </button>
+        )}
+
+        <div ref={gridRef} inert={busy} className="grid grid-cols-6 gap-4 max-w-[min(64rem,max(32rem,calc(100svh-8rem)))] mx-auto w-3/5">
+          {ready && slots}
         </div>
 
         <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>

@@ -3,12 +3,10 @@
 import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useDrop } from 'react-dnd'
-import { TileData } from '../page'
+import { FOLDER_SIZE, type TileData } from '@/lib/layout'
 import Tile from './Tile'
 import AddTileForm from './AddTileForm'
 import { Plus, X } from 'lucide-react'
-
-const FOLDER_GRID_SIZE = 25 // 5×5
 
 export type DragItem = { index: number; id: string; parentFolderId?: string }
 
@@ -191,7 +189,7 @@ export function FolderOverlay({
           }}
         >
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: 16 }}>
-            {Array(FOLDER_GRID_SIZE).fill(null).map((_, idx) => {
+            {Array(FOLDER_SIZE).fill(null).map((_, idx) => {
               const t = (tile.folderTiles || []).find(ft => ft.position === idx)
               return (
                 <div key={idx} className="aspect-square">
